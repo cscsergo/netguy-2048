@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NetguY 2048">
+<meta name="theme-color" content="#000000">
+<title>NetguY 2048</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23ff9f0a'/><text x='50' y='64' font-size='34' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>2048</text></svg>">
+<style>
+  :root{
+    --bg:#000; --card:#1c1c1e; --card2:#2c2c2e; --text:#fff; --muted:#8e8e93;
+    --accent:#ff9f0a; --gap:10px; --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif;
+    overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none}
+  .app{max-width:460px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 18px);
+    min-height:100%;display:flex;flex-direction:column;gap:16px}
+  header{display:flex;align-items:flex-end;justify-content:space-between}
+  .brand small{display:block;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.5px}
+  .brand h1{font-size:40px;font-weight:800;letter-spacing:-1px}
+  .brand h1 span{color:var(--accent)}
+  .scores{display:flex;gap:8px}
+  .score{background:var(--card);border-radius:12px;padding:8px 12px;min-width:74px;text-align:center}
+  .score small{display:block;font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  .score b{font-size:20px;font-variant-numeric:tabular-nums}
+  .controls{display:flex;gap:8px}
+  .btn{flex:1;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:600;
+    background:var(--card);color:var(--text);cursor:pointer;transition:transform .1s,opacity .2s}
+  .btn:active{transform:scale(.96)}
+  .btn.primary{background:var(--accent);color:#000}
+  .btn:disabled{opacity:.35}
+  .board-wrap{position:relative;width:100%;aspect-ratio:1/1;background:var(--card);border-radius:20px;padding:var(--gap)}
+  .grid,.tiles{position:absolute;inset:var(--gap)}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:var(--gap)}
+  .cell{background:var(--card2);border-radius:var(--radius)}
+  .tile{position:absolute;border-radius:var(--radius);display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-variant-numeric:tabular-nums;transition:transform .11s ease-in-out;will-change:transform}
+  .tile .in{width:100%;height:100%;border-radius:var(--radius);display:flex;align-items:center;justify-content:center}
+  .tile.new .in{animation:pop .18s ease .06s backwards}
+  .tile.merged .in{animation:bump .18s ease}
+  @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+  @keyframes bump{50%{transform:scale(1.15)}}
+  .overlay{position:absolute;inset:0;border-radius:20px;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:10}
+  .overlay.show{display:flex;animation:fade .3s}
+  @keyframes fade{from{opacity:0}}
+  .overlay h2{font-size:34px;font-weight:800}
+  .overlay p{color:var(--muted)}
+  .overlay .row{display:flex;gap:8px;width:70%}
+  .hint{text-align:center;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><small>NetguY</small><h1>20<span>48</span></h1></div>
+    <div class="scores">
+      <div class="score"><small>Pont</small><b id="score">0</b></div>
+      <div class="score"><small>Rekord</small><b id="best">0</b></div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <button class="btn" id="undo">↶ Vissza</button>
+    <button class="btn primary" id="newgame">Új játék</button>
+  </div>
+
+  <div class="board-wrap" id="board">
+    <div class="grid" id="grid"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="overlay" id="overlay">
+      <h2 id="ovTitle">Vége!</h2>
+      <p id="ovText"></p>
+      <div class="row">
+        <button class="btn" id="ovContinue">Folytatom</button>
+        <button class="btn primary" id="ovRestart">Új játék</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hint">Húzd az ujjad (vagy nyilak / WASD). Az egyforma számok összeolvadnak.</div>
+</div>
+
+<script>
+(() => {
+  const N = 4;
+  const COLORS = {
+    2:['#3a3a3c','#fff'],4:['#48484a','#fff'],8:['#ff9f0a','#000'],16:['#ff7a00','#000'],
+    32:['#ff453a','#fff'],64:['#d70015','#fff'],128:['#ffd60a','#000'],256:['#30d158','#000'],
+    512:['#64d2ff','#000'],1024:['#0a84ff','#fff'],2048:['#bf5af2','#fff'],big:['#ff2d55','#fff']
+  };
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+    set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+  };
+
+  let grid, score, best = +store.get('ng2048-best') || 0, history = [], won = false, keepPlaying = false, idSeq = 0;
+
+  for (let i = 0; i < N*N; i++) { const c = document.createElement('div'); c.className = 'cell'; $('grid').appendChild(c); }
+
+  const empty = () => Array.from({length:N}, () => Array(N).fill(null));
+  const clone = g => g.map(r => r.map(t => t ? {v:t.v, id:t.id} : null));
+
+  function addRandom(){
+    const free = [];
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++) if(!grid[r][c]) free.push([r,c]);
+    if (!free.length) return;
+    const [r,c] = free[Math.floor(Math.random()*free.length)];
+    grid[r][c] = {v: Math.random() < 0.9 ? 2 : 4, id: ++idSeq, isNew:true};
+  }
+
+  function newGame(){
+    grid = empty(); score = 0; history = []; won = false; keepPlaying = false;
+    addRandom(); addRandom(); save(); render();
+  }
+
+  function save(){
+    store.set('ng2048-state', JSON.stringify({grid: clone(grid), score, won, keepPlaying, idSeq}));
+  }
+  function load(){
+    try{
+      const s = JSON.parse(store.get('ng2048-state'));
+      if (!s || !s.grid) return false;
+      grid = s.grid; score = s.score; won = s.won; keepPlaying = s.keepPlaying; idSeq = s.idSeq || 100;
+      return true;
+    }catch(e){ return false; }
+  }
+
+  // dir: 0 up, 1 right, 2 down, 3 left
+  function move(dir){
+    if ($('overlay').classList.contains('show')) return;
+    const prev = {grid: clone(grid), score};
+    let moved = false, gained = 0;
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (grid[r][c]) { delete grid[r][c].isNew; delete grid[r][c].merged; }
+
+    for (let i=0;i<N;i++){
+      const coords = [];
+      for (let j=0;j<N;j++){
+        if (dir===3) coords.push([i,j]);
+        if (dir===1) coords.push([i,N-1-j]);
+        if (dir===0) coords.push([j,i]);
+        if (dir===2) coords.push([N-1-j,i]);
+      }
+      const line = coords.map(([r,c]) => grid[r][c]).filter(Boolean);
+      const out = [];
+      for (let k=0;k<line.length;k++){
+        if (k+1<line.length && line[k].v===line[k+1].v){
+          const v = line[k].v*2;
+          out.push({v, id: ++idSeq, merged:true});
+          gained += v; k++;
+        } else out.push(line[k]);
+      }
+      coords.forEach(([r,c],k) => {
+        const t = out[k] || null;
+        const before = grid[r][c];
+        if ((before && before.id) !== (t && t.id)) moved = true;
+        grid[r][c] = t;
+      });
+    }
+    if (!moved) return;
+    history.push(prev); if (history.length > 20) history.shift();
+    score += gained;
+    if (score > best){ best = score; store.set('ng2048-best', best); }
+    addRandom();
+    save(); render();
+    checkEnd();
+  }
+
+  function canMove(){
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+      const t = grid[r][c]; if (!t) return true;
+      if (c<N-1 && grid[r][c+1] && grid[r][c+1].v===t.v) return true;
+      if (r<N-1 && grid[r+1][c] && grid[r+1][c].v===t.v) return true;
+    }
+    return false;
+  }
+
+  function checkEnd(){
+    if (!won && !keepPlaying && grid.flat().some(t => t && t.v >= 2048)){
+      won = true; save();
+      showOverlay('Megvan a 2048! 🎉', `Pontszám: ${score}`, true);
+    } else if (!canMove()){
+      showOverlay('Vége!', `Pontszám: ${score}`, false);
+    }
+  }
+
+  function showOverlay(title, text, canContinue){
+    $('ovTitle').textContent = title; $('ovText').textContent = text;
+    $('ovContinue').style.display = canContinue ? '' : 'none';
+    $('overlay').classList.add('show');
+  }
+  const hideOverlay = () => $('overlay').classList.remove('show');
+
+  function render(){
+    const layer = $('tiles');
+    const size = layer.clientWidth;
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap'));
+    const cell = (size - gap*(N-1)) / N;
+    const existing = new Map([...layer.children].map(el => [el.dataset.id, el]));
+    const keep = new Set();
+
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+      const t = grid[r][c]; if (!t) continue;
+      const key = String(t.id); keep.add(key);
+      let el = existing.get(key);
+      if (!el){
+        el = document.createElement('div'); el.dataset.id = key;
+        el.innerHTML = '<div class="in"></div>'; layer.appendChild(el);
+      }
+      el.className = 'tile' + (t.isNew ? ' new' : '') + (t.merged ? ' merged' : '');
+      const [bg, fg] = COLORS[t.v] || COLORS.big;
+      const inner = el.firstChild;
+      inner.style.background = bg; inner.style.color = fg; inner.textContent = t.v;
+      const digits = String(t.v).length;
+      inner.style.fontSize = (cell * (digits<=2 ? .45 : digits===3 ? .36 : digits===4 ? .28 : .22)) + 'px';
+      el.style.width = el.style.height = cell + 'px';
+      el.style.transform = `translate(${c*(cell+gap)}px, ${r*(cell+gap)}px)`;
+    }
+    for (const [k, el] of existing) if (!keep.has(k)) el.remove();
+
+    $('score').textContent = score; $('best').textContent = best;
+    $('undo').disabled = history.length === 0;
+  }
+
+  function undo(){
+    const h = history.pop(); if (!h) return;
+    grid = h.grid; score = h.score; hideOverlay();
+    // fresh ids so tiles redraw cleanly
+    $('tiles').innerHTML = '';
+    save(); render();
+  }
+
+  // Input: keyboard
+  document.addEventListener('keydown', e => {
+    const map = {ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3,w:0,d:1,s:2,a:3,W:0,D:1,S:2,A:3};
+    if (e.key in map){ e.preventDefault(); move(map[e.key]); }
+  });
+
+  // Input: swipe
+  let sx=0, sy=0, tracking=false;
+  const board = $('board');
+  board.addEventListener('pointerdown', e => { sx=e.clientX; sy=e.clientY; tracking=true; });
+  window.addEventListener('pointerup', e => {
+    if (!tracking) return; tracking=false;
+    const dx=e.clientX-sx, dy=e.clientY-sy;
+    if (Math.max(Math.abs(dx),Math.abs(dy)) < 25) return;
+    if (Math.abs(dx) > Math.abs(dy)) move(dx>0?1:3); else move(dy>0?2:0);
+  });
+  document.addEventListener('touchmove', e => e.preventDefault(), {passive:false});
+
+  $('newgame').onclick = () => { hideOverlay(); $('tiles').innerHTML=''; newGame(); };
+  $('ovRestart').onclick = $('newgame').onclick;
+  $('ovContinue').onclick = () => { keepPlaying = true; save(); hideOverlay(); };
+  $('undo').onclick = undo;
+  window.addEventListener('resize', render);
+
+  if (!load()) newGame(); else { render(); if (!canMove()) checkEnd(); }
+})();
+</script>
+</body>
+</html>
